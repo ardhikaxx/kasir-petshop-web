@@ -7,6 +7,7 @@ import { apiPost, apiPut } from "@/lib/api/client";
 import { formatPercent, formatRupiah, marginPercent } from "@/utils/money";
 import { toast } from "@/lib/toast";
 import { Button } from "@/components/ui/Button";
+import CurrencyInput from "@/components/CurrencyInput";
 
 export function ServiceForm({
   mode,
@@ -81,11 +82,11 @@ export function ServiceForm({
       <div className="grid grid-cols-1 gap-4 sm:grid-cols-3">
         <div>
           <label className="block text-xs font-medium mb-1">Harga Jual (Rp)</label>
-          <input required type="number" min={0} value={price} onChange={(e) => setPrice(Math.max(0, parseInt(e.target.value, 10) || 0))} className="h-10 w-full rounded-lg border border-[#DDD2C9] px-3 text-sm" />
+          <CurrencyInput required type="number" min={0} value={price} onChange={(e) => setPrice(Math.max(0, parseInt(e.target.value, 10) || 0))} className="h-10 w-full rounded-lg border border-[#DDD2C9] px-3 text-sm" />
         </div>
         <div>
           <label className="block text-xs font-medium mb-1">HPP Layanan (Opsional)</label>
-          <input type="number" min={0} value={costPrice} onChange={(e) => setCostPrice(Math.max(0, parseInt(e.target.value, 10) || 0))} className="h-10 w-full rounded-lg border border-[#DDD2C9] px-3 text-sm" />
+          <CurrencyInput type="number" min={0} value={costPrice} onChange={(e) => setCostPrice(Math.max(0, parseInt(e.target.value, 10) || 0))} className="h-10 w-full rounded-lg border border-[#DDD2C9] px-3 text-sm" />
         </div>
         <div>
           <label className="block text-xs font-medium mb-1">Estimasi Durasi (Menit)</label>
