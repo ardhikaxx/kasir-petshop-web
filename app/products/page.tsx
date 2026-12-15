@@ -173,7 +173,7 @@ function ProductsContent() {
                       <td className="px-4 py-3">
                         <div>{catName(p.category_id)}</div>
                         <div className="text-[11px] text-[#75625C]">
-                          {p.type} · {p.unit}
+                          {p.unit}
                         </div>
                       </td>
                       <td className="px-4 py-3 text-right">{formatRupiah(p.cost_price)}</td>
