@@ -13,6 +13,7 @@ import { AppShell } from "@/components/layout/AppShell";
 import { Button } from "@/components/ui/Button";
 import { Modal } from "@/components/ui/Modal";
 import { Badge, EmptyState, ErrorState, LoadingSkeleton } from "@/components/ui/States";
+import CurrencyInput from "@/components/CurrencyInput";
 
 interface DashboardData {
   date: string;
@@ -361,7 +362,7 @@ export default function DashboardPage() {
           </div>
           <div>
             <label className="block text-xs font-medium mb-1">Nominal (Rp)</label>
-            <input
+            <CurrencyInput
               required
               type="number"
               min={1}
