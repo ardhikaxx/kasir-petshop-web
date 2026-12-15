@@ -46,3 +46,20 @@ body {
     border: none !important;
   }
 }
+
+/* Cetak struk: hanya .print-root yang tampil (display:none untuk sisanya agar tidak muncul halaman kosong) */
+.print-root { display: none; }
+@media print {
+  @page { margin: 0; }
+  body.printing-receipt > *:not(.print-root) { display: none !important; }
+  body.printing-receipt .print-root { display: block !important; }
+  body.printing-receipt { background: #fff !important; margin: 0 !important; min-height: 0 !important; }
+  html, body { height: auto !important; }
+  .print-root .receipt-print-area {
+    position: static !important;
+    margin: 0 auto !important;
+    padding: 4mm !important;
+    break-inside: avoid;
+    page-break-inside: avoid;
+  }
+}
