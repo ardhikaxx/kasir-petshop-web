@@ -14,6 +14,7 @@ import { Button } from "@/components/ui/Button";
 import { Modal } from "@/components/ui/Modal";
 import { Pagination } from "@/components/ui/Pagination";
 import { Badge, EmptyState, ErrorState, LoadingSkeleton } from "@/components/ui/States";
+import CurrencyInput from "@/components/CurrencyInput";
 
 interface ProductOption {
   id: string;
@@ -43,7 +44,6 @@ function InventoryContent() {
   const [inProdId, setInProdId] = useState(initialProductId);
   const [inQty, setInQty] = useState(1);
   const [inCost, setInCost] = useState(0);
-  const [inTotal, setInTotal] = useState(0);
   const [inRecordExp, setInRecordExp] = useState(false);
   const [inMethod, setInMethod] = useState<PaymentMethod>("cash");
   const [inInvoice, setInInvoice] = useState("");
@@ -90,7 +90,6 @@ function InventoryContent() {
         product_id: inProdId,
         quantity: inQty,
         new_cost_price: inCost > 0 ? inCost : undefined,
-        total_capital: inTotal > 0 ? inTotal : undefined,
         record_expense: inRecordExp,
         payment_method: inMethod,
         supplier_invoice: inInvoice,
@@ -205,7 +204,7 @@ function InventoryContent() {
                   <th className="px-4 py-3 font-medium">Tipe</th>
                   <th className="px-4 py-3 font-medium text-right">Perubahan</th>
                   <th className="px-4 py-3 font-medium text-center">Sebelum → Sesudah</th>
-                  <th className="px-4 py-3 font-medium text-right">HPP / Unit</th>
+                  <th className="px-4 py-3 font-medium text-right">Modal / pcs</th>
                   <th className="px-4 py-3 font-medium">Referensi &amp; Catatan</th>
                 </tr>
               </thead>
@@ -255,24 +254,20 @@ function InventoryContent() {
             </select>
             {selectedInProd && (
               <p className="mt-1 text-[11px] text-[#75625C]">
-                Stok saat ini: <strong>{selectedInProd.stock}</strong> · HPP saat ini: <strong>{formatRupiah(selectedInProd.cost_price)}</strong>
+                Stok saat ini: <strong>{selectedInProd.stock}</strong> · Modal saat ini: <strong>{formatRupiah(selectedInProd.cost_price)}</strong>
               </p>
             )}
           </div>
-          <div className="grid grid-cols-3 gap-2.5">
+          <div className="grid grid-cols-2 gap-2.5">
             <div>
               <label className="block text-xs font-medium mb-1">Jumlah Masuk</label>
               <input required type="number" min={1} value={inQty} onChange={(e) => setInQty(Math.max(1, parseInt(e.target.value, 10) || 1))} className="h-10 w-full rounded-lg border border-[#DDD2C9] px-3 text-sm" />
             </div>
             <div>
-              <label className="block text-xs font-medium mb-1">HPP Baru / Unit</label>
-              <input type="number" min={0} value={inCost || ""} onChange={(e) => setInCost(Math.max(0, parseInt(e.target.value, 10) || 0))} placeholder="Opsional" className="h-10 w-full rounded-lg border border-[#DDD2C9] px-3 text-sm" />
+              <label className="block text-xs font-medium mb-1">Modal Baru per pcs</label>
+              <CurrencyInput type="number" min={0} value={inCost || ""} onChange={(e) => setInCost(Math.max(0, parseInt(e.target.value, 10) || 0))} placeholder="Opsional" className="h-10 w-full rounded-lg border border-[#DDD2C9] px-3 text-sm" />
             </div>
-            <div>
-              <label className="block text-xs font-medium mb-1">Total Modal (Rp)</label>
-              <input type="number" min={0} value={inTotal || ""} onChange={(e) => setInTotal(Math.max(0, parseInt(e.target.value, 10) || 0))} placeholder="Opsional" className="h-10 w-full rounded-lg border border-[#DDD2C9] px-3 text-sm" />
             </div>
-          </div>
           <label className="inline-flex items-center gap-2 text-xs font-medium cursor-pointer">
             <input type="checkbox" checked={inRecordExp} onChange={(e) => setInRecordExp(e.target.checked)} className="h-4 w-4 accent-[#8C5647]" />
             Catat ke Modal &amp; Pengeluaran (Kulakan)
