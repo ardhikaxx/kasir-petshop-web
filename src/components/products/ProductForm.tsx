@@ -19,6 +19,7 @@ import { formatPercent, formatRupiah, marginPercent } from "@/utils/money";
 import { unitCostFromTotal } from "@/lib/calc";
 import { toast } from "@/lib/toast";
 import { Button } from "@/components/ui/Button";
+import CurrencyInput from "@/components/CurrencyInput";
 
 interface ProductFormProps {
   mode: "create" | "edit";
@@ -34,7 +35,7 @@ export function ProductForm({ mode, initial, initialSku = "", defaultMinStock = 
   const [barcode, setBarcode] = useState(initial?.barcode ?? "");
   const [name, setName] = useState(initial?.name ?? "");
   const [categoryId, setCategoryId] = useState(initial?.category_id ?? "");
-  const [type, setType] = useState<ProductType>(initial?.type ?? "Makanan");
+  const [type] = useState<ProductType>(initial?.type ?? "Lainnya");
   const [unit, setUnit] = useState<ProductUnit>(initial?.unit ?? "pcs");
   const [costPrice, setCostPrice] = useState<number>(initial?.cost_price ?? 0);
   const [sellingPrice, setSellingPrice] = useState<number>(initial?.selling_price ?? 0);
@@ -43,14 +44,14 @@ export function ProductForm({ mode, initial, initialSku = "", defaultMinStock = 
   const [description, setDescription] = useState(initial?.description ?? "");
   const [isActive, setIsActive] = useState(initial?.is_active ?? true);
 
-  // Hitung cepat dari total modal awal
-  const [totalCapital, setTotalCapital] = useState<number>(0);
   const [recordCapital, setRecordCapital] = useState(false);
   const [paymentMethod, setPaymentMethod] = useState<PaymentMethod>("cash");
   const [saving, setSaving] = useState(false);
 
   const profit = sellingPrice - costPrice;
   const margin = marginPercent(sellingPrice, costPrice);
+
+  const priceOptions = costPrice > 0 ? [10, 20, 30].map((m) => ({ m, price: Math.ceil((costPrice * (1 + m / 100)) / 500) * 500 })) : [];
 
   const regenSku = async () => {
     try {
@@ -59,15 +60,6 @@ export function ProductForm({ mode, initial, initialSku = "", defaultMinStock = 
     } catch {
       toast.error("Gagal membuat SKU baru");
     }
-  };
-
-  const applyQuickCalc = () => {
-    if (stock <= 0 || totalCapital <= 0) {
-      toast.info("Isi stok awal dan total modal terlebih dahulu");
-      return;
-    }
-    setCostPrice(unitCostFromTotal(totalCapital, stock));
-    toast.success("HPP per unit dihitung otomatis");
   };
 
   const handleSubmit = async (e: React.FormEvent) => {
@@ -79,7 +71,7 @@ export function ProductForm({ mode, initial, initialSku = "", defaultMinStock = 
         sku,
         barcode,
         name,
-        type,
+        type: derivedType,
         unit,
         cost_price: costPrice,
         selling_price: sellingPrice,
@@ -90,7 +82,7 @@ export function ProductForm({ mode, initial, initialSku = "", defaultMinStock = 
         ...(mode === "create"
           ? {
               record_initial_capital: recordCapital,
-              initial_capital_total: totalCapital > 0 ? totalCapital : costPrice * stock,
+              initial_capital_total: costPrice * stock,
               initial_payment_method: paymentMethod,
             }
           : {}),
@@ -112,6 +104,9 @@ export function ProductForm({ mode, initial, initialSku = "", defaultMinStock = 
   };
 
   const productCats = categories.filter((c) => c.type === "product" || c.type === "all");
+  // Jenis produk otomatis mengikuti nama kategori (tidak perlu diisi manual).
+  const catName = productCats.find((c) => c.id === categoryId)?.name;
+  const derivedType: ProductType = (PRODUCT_TYPES as readonly string[]).includes(catName ?? "") ? (catName as ProductType) : type;
 
   return (
     <form onSubmit={handleSubmit} className="grid grid-cols-1 gap-5 lg:grid-cols-12">
@@ -162,7 +157,7 @@ export function ProductForm({ mode, initial, initialSku = "", defaultMinStock = 
           />
         </div>
 
-        <div className="grid grid-cols-1 gap-4 sm:grid-cols-3">
+        <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
           <div>
             <label className="block text-xs font-medium mb-1">Kategori</label>
             <select
@@ -174,20 +169,6 @@ export function ProductForm({ mode, initial, initialSku = "", defaultMinStock = 
               {productCats.map((c) => (
                 <option key={c.id} value={c.id}>
                   {c.name}
-                </option>
-              ))}
-            </select>
-          </div>
-          <div>
-            <label className="block text-xs font-medium mb-1">Jenis Produk</label>
-            <select
-              value={type}
-              onChange={(e) => setType(e.target.value as ProductType)}
-              className="h-10 w-full rounded-lg border border-[#DDD2C9] bg-white px-3 text-sm"
-            >
-              {PRODUCT_TYPES.map((t) => (
-                <option key={t} value={t}>
-                  {t}
                 </option>
               ))}
             </select>
@@ -210,8 +191,8 @@ export function ProductForm({ mode, initial, initialSku = "", defaultMinStock = 
 
         <div className="grid grid-cols-2 gap-4 sm:grid-cols-4">
           <div>
-            <label className="block text-xs font-medium mb-1">HPP / Unit (Rp)</label>
-            <input
+            <label className="block text-xs font-medium mb-1">Modal per pcs (Rp)</label>
+            <CurrencyInput
               required
               type="number"
               min={0}
@@ -222,7 +203,7 @@ export function ProductForm({ mode, initial, initialSku = "", defaultMinStock = 
           </div>
           <div>
             <label className="block text-xs font-medium mb-1">Harga Jual (Rp)</label>
-            <input
+            <CurrencyInput
               required
               type="number"
               min={0}
@@ -230,6 +211,25 @@ export function ProductForm({ mode, initial, initialSku = "", defaultMinStock = 
               onChange={(e) => setSellingPrice(Math.max(0, parseInt(e.target.value, 10) || 0))}
               className="h-10 w-full rounded-lg border border-[#DDD2C9] px-3 text-sm"
             />
+            {priceOptions.length > 0 && (
+              <div className="mt-1.5">
+                <p className="mb-1 text-[10px] leading-tight text-[#75625C]">
+                  Pilihan harga jual otomatis (modal + untung). Klik salah satu:
+                </p>
+                <div className="flex flex-wrap gap-1">
+                {priceOptions.map(({ m, price }) => (
+                  <button
+                    key={m}
+                    type="button"
+                    onClick={() => setSellingPrice(price)}
+                    className={`rounded-md border px-1.5 py-0.5 text-[10px] font-semibold ${sellingPrice === price ? "border-[#8C5647] bg-[#8C5647] text-white" : "border-[#DDD2C9] text-[#75625C] hover:bg-[#F3EEE9]"}`}
+                  >
+                    +{m}% · {formatRupiah(price)}
+                  </button>
+                ))}
+                </div>
+              </div>
+            )}
           </div>
           <div>
             <label className="block text-xs font-medium mb-1">{mode === "create" ? "Stok Awal" : "Stok Saat Ini"}</label>
@@ -303,24 +303,9 @@ export function ProductForm({ mode, initial, initialSku = "", defaultMinStock = 
         {mode === "create" && (
           <div className="rounded-xl border border-[#E6DDD6] bg-white p-5 space-y-3">
             <h3 className="text-sm font-bold text-[#2D1E1A] flex items-center gap-1.5">
-              <Calculator className="h-4 w-4 text-[#8C5647]" /> Hitung Cepat Modal Awal
+              <Calculator className="h-4 w-4 text-[#8C5647]" /> Modal Stok Awal
             </h3>
-            <div>
-              <label className="block text-xs font-medium mb-1">Total Modal Dikeluarkan (Rp)</label>
-              <input
-                type="number"
-                min={0}
-                value={totalCapital || ""}
-                onChange={(e) => setTotalCapital(Math.max(0, parseInt(e.target.value, 10) || 0))}
-                placeholder="Mis. 500000"
-                className="h-9 w-full rounded-lg border border-[#DDD2C9] px-3 text-xs"
-              />
-            </div>
-            <Button type="button" size="sm" variant="outline" className="w-full" onClick={applyQuickCalc}>
-              Hitung HPP / Unit Otomatis
-            </Button>
-
-            <div className="border-t border-[#F3EEE9] pt-3 space-y-2">
+            <div className="space-y-2">
               <label className="inline-flex items-center gap-2 text-xs font-medium cursor-pointer">
                 <input
                   type="checkbox"
@@ -328,7 +313,7 @@ export function ProductForm({ mode, initial, initialSku = "", defaultMinStock = 
                   onChange={(e) => setRecordCapital(e.target.checked)}
                   className="h-4 w-4 accent-[#8C5647]"
                 />
-                Catat Modal Stok Awal ke Pengeluaran (Kulakan)
+                Catat modal stok awal ke Pengeluaran (Kulakan)
               </label>
               {recordCapital && (
                 <select
