@@ -14,7 +14,7 @@ const normTx = (t: Transaction, id?: string): Transaction => ({
   tax_amount: t.tax_amount ?? 0,
   tax_percentage: t.tax_percentage ?? 0,
   change_amount: t.change_amount ?? 0,
-  cashier_name: t.cashier_name ?? "Kasir Web",
+  cashier_name: t.cashier_name ?? "Kasir Aurora",
 });
 
 export const transactionRepo = {
