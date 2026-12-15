@@ -225,7 +225,7 @@ async function processCheckout(req: CheckoutRequest): Promise<TransactionDetail>
     payment_notes: req.payment_notes ?? "",
     status: "completed",
     notes: req.notes ?? "",
-    cashier_name: "Kasir Web",
+    cashier_name: "Kasir Aurora",
     item_count: lines.reduce((s, l) => s + l.quantity, 0),
     idempotency_key: req.idempotency_key,
     created_at: now,
