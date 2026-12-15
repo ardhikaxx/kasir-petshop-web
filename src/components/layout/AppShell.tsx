@@ -241,7 +241,7 @@ export function AppShell({
                 </span>
               )}
               <span className="hidden sm:inline-flex items-center rounded-xl bg-[#8C5647]/10 px-2.5 py-1.5 font-medium text-[#8C5647]">
-                Kasir Web
+                Kasir Aurora
               </span>
             </div>
           </div>
