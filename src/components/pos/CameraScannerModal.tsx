@@ -36,7 +36,18 @@ export function CameraScannerModal({ open, onClose, onDetected }: CameraScannerM
 
     const start = async () => {
       setError("");
-      const BD = (window as unknown as { BarcodeDetector?: new (opts: { formats: string[] }) => BarcodeDetectorLike }).BarcodeDetector;
+      type BDCtor = new (opts: { formats: string[] }) => BarcodeDetectorLike;
+      let BD = (window as unknown as { BarcodeDetector?: BDCtor }).BarcodeDetector;
+      if (!BD) {
+        // Browser tidak mendukung BarcodeDetector bawaan: pakai polyfill (ZXing).
+        try {
+          const mod = await import("barcode-detector/ponyfill");
+          BD = mod.BarcodeDetector as unknown as BDCtor;
+        } catch {
+          BD = undefined;
+        }
+      }
+      if (!active) return;
       if (!BD) {
         setSupported(false);
         return;
@@ -92,7 +103,7 @@ export function CameraScannerModal({ open, onClose, onDetected }: CameraScannerM
       {!supported ? (
         <div className="space-y-3 py-4 text-center">
           <Camera className="mx-auto h-10 w-10 text-[#B58476]" />
-          <p className="text-sm font-medium text-[#2D1E1A]">Browser ini belum mendukung BarcodeDetector API.</p>
+          <p className="text-sm font-medium text-[#2D1E1A]">Pemindai kamera tidak dapat dimuat di browser ini.</p>
           <p className="text-xs text-[#75625C]">Silakan gunakan USB Barcode Scanner pada kolom scan (pintasan F2).</p>
           <Button variant="outline" onClick={onClose}>
             Tutup
