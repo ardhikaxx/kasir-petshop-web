@@ -183,6 +183,12 @@ export default function TransactionsPage() {
                           {t.status === "completed" ? "Selesai" : "Dibatalkan"}
                         </Badge>
                       </td>
+                      <td className="px-4 py-3">
+                        <div className="flex justify-end gap-1.5 whitespace-nowrap">
+                          <Link href={`/transactions/${t.id}`} className="rounded-md border border-[#DDD2C9] px-2 py-1 text-[11px] font-semibold text-[#2D1E1A] hover:bg-[#F3EEE9]">Detail</Link>
+                          <Link href={`/transactions/${t.id}/receipt`} className="rounded-md bg-[#8C5647] px-2 py-1 text-[11px] font-semibold text-white hover:bg-[#7A4A3D]">Cetak Ulang</Link>
+                        </div>
+                      </td>
                     </tr>
                   ))}
                 </tbody>
