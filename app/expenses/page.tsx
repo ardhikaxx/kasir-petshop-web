@@ -13,6 +13,7 @@ import { Button } from "@/components/ui/Button";
 import { Modal } from "@/components/ui/Modal";
 import { Pagination } from "@/components/ui/Pagination";
 import { Badge, EmptyState, ErrorState, LoadingSkeleton } from "@/components/ui/States";
+import CurrencyInput from "@/components/CurrencyInput";
 
 interface ExpensesRes extends Paginated<CapitalExpense> {
   summary: { total: number; operasional_lainnya: number; kulakan: number; modal_awal: number };
@@ -241,7 +242,7 @@ function ExpensesContent() {
           <div className="grid grid-cols-2 gap-3">
             <div>
               <label className="block text-xs font-medium mb-1">Nominal (Rp)</label>
-              <input required type="number" min={1} value={fAmount} onChange={(e) => setFAmount(e.target.value)} className="h-10 w-full rounded-lg border border-[#DDD2C9] px-3 text-sm" />
+              <CurrencyInput required type="number" min={1} value={fAmount} onChange={(e) => setFAmount(e.target.value)} className="h-10 w-full rounded-lg border border-[#DDD2C9] px-3 text-sm" />
             </div>
             <div>
               <label className="block text-xs font-medium mb-1">Metode</label>
