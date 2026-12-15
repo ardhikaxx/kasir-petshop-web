@@ -6,11 +6,13 @@ import Swal from "sweetalert2";
 import type { PaperSize, PrinterMode, StoreSettings } from "@/types";
 import { apiGet, apiPost, apiPut } from "@/lib/api/client";
 import { listWindowsPrinters } from "@/lib/print/windows-raw";
+import { printReceiptArea } from "@/lib/print/browser-print";
 import { toast } from "@/lib/toast";
 import { AppShell } from "@/components/layout/AppShell";
 import { PinGate } from "@/components/common/PinGate";
 import { Button } from "@/components/ui/Button";
 import { ErrorState, LoadingSkeleton } from "@/components/ui/States";
+import CurrencyInput from "@/components/CurrencyInput";
 
 function SettingsContent() {
   const [s, setS] = useState<StoreSettings | null>(null);
@@ -90,7 +92,7 @@ function SettingsContent() {
         });
         toast.success(res.message);
       } else {
-        window.print();
+        printReceiptArea();
       }
     } catch (err) {
       toast.error((err as Error).message || "Tes printer gagal");
@@ -251,7 +253,7 @@ function SettingsContent() {
             </div>
             <div>
               <label className="block text-xs font-medium mb-1">Modal Awal Usaha (Rp)</label>
-              <input type="number" min={0} value={s.initial_capital} onChange={(e) => setS({ ...s, initial_capital: Math.max(0, parseInt(e.target.value, 10) || 0) })} className="h-10 w-full rounded-lg border border-[#DDD2C9] px-3 text-sm" />
+              <CurrencyInput type="number" min={0} value={s.initial_capital} onChange={(e) => setS({ ...s, initial_capital: Math.max(0, parseInt(e.target.value, 10) || 0) })} className="h-10 w-full rounded-lg border border-[#DDD2C9] px-3 text-sm" />
             </div>
           </div>
           <div className="flex justify-end">
