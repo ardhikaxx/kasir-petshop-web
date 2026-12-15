@@ -71,7 +71,7 @@ export function buildReceiptLines(tx: Transaction, items: TransactionItem[], set
   hr("=");
   add(leftRight("No", tx.transaction_number, W));
   add(leftRight("Tanggal", receiptDateTime(tx.transaction_date), W).slice(0, W + 8));
-  add(leftRight("Kasir", tx.cashier_name || "Kasir Web", W));
+  add(leftRight("Kasir", (tx.cashier_name && tx.cashier_name !== "Kasir Web" ? tx.cashier_name : "Kasir Aurora"), W));
   if (tx.customer_name) add(leftRight("Pelanggan", tx.customer_name.slice(0, W - 12), W));
   if (tx.pet_name || tx.pet_type) {
     const pet = [tx.pet_name, tx.pet_type ? `(${tx.pet_type})` : ""].filter(Boolean).join(" ");
