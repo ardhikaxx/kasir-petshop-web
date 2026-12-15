@@ -35,6 +35,7 @@ import { Modal } from "@/components/ui/Modal";
 import { Badge, EmptyState, ErrorState, LoadingSkeleton } from "@/components/ui/States";
 import { CameraScannerModal } from "./CameraScannerModal";
 import { ReceiptPreview } from "@/components/common/ReceiptPreview";
+import CurrencyInput from "@/components/CurrencyInput";
 
 interface CatalogCategory {
   id: string;
@@ -67,7 +68,7 @@ export function PosTerminal() {
   const [searchInput, setSearchInput] = useState("");
   const [debouncedSearch, setDebouncedSearch] = useState("");
   const [itemTab, setItemTab] = useState<"all" | "product" | "service">("all");
-  const [categoryId, setCategoryId] = useState<string>("all");
+  
 
   // Barcode
   const barcodeRef = useRef<HTMLInputElement | null>(null);
@@ -335,7 +336,7 @@ export function PosTerminal() {
   const filteredProducts = useMemo(() => {
     if (itemTab === "service") return [];
     return products.filter((p) => {
-      if (categoryId !== "all" && p.category_id !== categoryId) return false;
+      
       if (!debouncedSearch) return true;
       return (
         p.name.toLowerCase().includes(debouncedSearch) ||
@@ -343,16 +344,16 @@ export function PosTerminal() {
         (p.barcode ?? "").toLowerCase().includes(debouncedSearch)
       );
     });
-  }, [products, itemTab, categoryId, debouncedSearch]);
+  }, [products, itemTab, debouncedSearch]);
 
   const filteredServices = useMemo(() => {
     if (itemTab === "product") return [];
     return services.filter((s) => {
-      if (categoryId !== "all" && s.category_id !== categoryId) return false;
+      
       if (!debouncedSearch) return true;
       return s.name.toLowerCase().includes(debouncedSearch) || s.code.toLowerCase().includes(debouncedSearch);
     });
-  }, [services, itemTab, categoryId, debouncedSearch]);
+  }, [services, itemTab, debouncedSearch]);
 
   const totalItemsInCart = cart.reduce((s, c) => s + c.quantity, 0);
   const cashChange = paymentMethod === "cash" ? Math.max(0, paymentAmount - totals.grand_total) : 0;
@@ -421,28 +422,6 @@ export function PosTerminal() {
                 }`}
               >
                 {label}
-              </button>
-            ))}
-            <span className="mx-1 h-4 w-px bg-[#E6DDD6]" />
-            <button
-              type="button"
-              onClick={() => setCategoryId("all")}
-              className={`rounded-lg px-2.5 py-1.5 text-xs font-medium cursor-pointer ${
-                categoryId === "all" ? "bg-[#B58476] text-white" : "bg-[#FAF8F5] text-[#75625C] hover:bg-[#EFE8E2]"
-              }`}
-            >
-              Semua Kategori
-            </button>
-            {categories.map((c) => (
-              <button
-                key={c.id}
-                type="button"
-                onClick={() => setCategoryId(c.id)}
-                className={`rounded-lg px-2.5 py-1.5 text-xs font-medium cursor-pointer ${
-                  categoryId === c.id ? "bg-[#B58476] text-white" : "bg-[#FAF8F5] text-[#75625C] hover:bg-[#EFE8E2]"
-                }`}
-              >
-                {c.name}
               </button>
             ))}
           </div>
@@ -742,7 +721,7 @@ export function PosTerminal() {
             <div className="space-y-2.5">
               <div>
                 <label className="block text-xs font-medium text-[#2D1E1A] mb-1">Uang Diterima</label>
-                <input
+                <CurrencyInput
                   type="number"
                   min={0}
                   value={paymentAmount}
