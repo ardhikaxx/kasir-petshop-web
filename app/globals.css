@@ -1,26 +1,48 @@
 @import "tailwindcss";
 
 :root {
-  --background: #ffffff;
-  --foreground: #171717;
+  --aurora-primary: #8c5647;
+  --aurora-primary-hover: #724438;
+  --aurora-secondary: #b58476;
+  --aurora-bg: #faf8f5;
+  --aurora-surface: #ffffff;
+  --aurora-text: #2d1e1a;
+  --aurora-muted: #75625c;
+  --aurora-accent: #c98a63;
+  --aurora-border: #e6ddd6;
 }
 
 @theme inline {
-  --color-background: var(--background);
-  --color-foreground: var(--foreground);
+  --color-background: var(--aurora-bg);
+  --color-foreground: var(--aurora-text);
   --font-sans: var(--font-geist-sans);
   --font-mono: var(--font-geist-mono);
 }
 
-@media (prefers-color-scheme: dark) {
-  :root {
-    --background: #0a0a0a;
-    --foreground: #ededed;
-  }
+body {
+  background-color: var(--aurora-bg);
+  color: var(--aurora-text);
+  font-family: var(--font-geist-sans), Inter, system-ui, -apple-system, sans-serif;
 }
 
-body {
-  background: var(--background);
-  color: var(--foreground);
-  font-family: Arial, Helvetica, sans-serif;
+/* Cetak struk thermal melalui Browser Print: sembunyikan seluruh UI kecuali .receipt-print-area */
+@media print {
+  body * {
+    visibility: hidden !important;
+  }
+  .receipt-print-area,
+  .receipt-print-area * {
+    visibility: visible !important;
+  }
+  .receipt-print-area {
+    position: absolute !important;
+    left: 0 !important;
+    top: 0 !important;
+    margin: 0 !important;
+    padding: 4mm !important;
+    background: #ffffff !important;
+    color: #000000 !important;
+    box-shadow: none !important;
+    border: none !important;
+  }
 }
