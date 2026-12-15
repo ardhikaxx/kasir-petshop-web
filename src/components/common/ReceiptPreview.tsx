@@ -9,6 +9,7 @@ import { downloadReceiptPdf } from "@/lib/receipt/pdf";
 import { downloadReceiptPng } from "@/lib/receipt/png";
 import { printWindowsRaw } from "@/lib/print/windows-raw";
 import { apiPost } from "@/lib/api/client";
+import { printReceiptArea } from "@/lib/print/browser-print";
 import { toast } from "@/lib/toast";
 import { Button } from "@/components/ui/Button";
 
@@ -43,7 +44,7 @@ export function ReceiptPreview({ transaction, items, settings }: ReceiptPreviewP
       if (settings.printer_mode === "windows_raw") {
         if (!settings.printer_name) {
           toast.info("Printer Windows belum dipilih, menggunakan Browser Print");
-          window.print();
+          printReceiptArea();
           return;
         }
         const bytes = buildEscPos(lines, {
@@ -54,10 +55,10 @@ export function ReceiptPreview({ transaction, items, settings }: ReceiptPreviewP
         toast.success("Struk dikirim ke printer Windows RAW");
         return;
       }
-      window.print();
+      printReceiptArea();
     } catch (e) {
       toast.error((e as Error).message || "Gagal mencetak, mencoba Browser Print");
-      window.print();
+      printReceiptArea();
     } finally {
       setPrinting(false);
     }
