@@ -2,6 +2,7 @@ import "server-only";
 import bcrypt from "bcryptjs";
 import { db, NODE, revisions } from "@/repositories/base";
 import { DEFAULT_SETTINGS } from "@/repositories/settings";
+import { categoryRepo } from "@/repositories/catalog";
 import { buildUniqueIndex } from "@/repositories/unique";
 import { nowISO } from "@/utils/date";
 import { encodeKey } from "@/utils/common";
@@ -24,6 +25,9 @@ export const DEFAULT_CATEGORIES: { name: string; slug: string; type: CategoryTyp
   { name: "Lainnya (Produk)", slug: "lainnya-produk", type: "product", description: "Produk lain yang tidak termasuk kategori di atas" },
   { name: "Grooming", slug: "grooming", type: "service", description: "Layanan grooming dan perawatan rambut hewan" },
   { name: "Kesehatan / Konsultasi", slug: "kesehatan-konsultasi", type: "service", description: "Konsultasi kesehatan dan pemeriksaan hewan" },
+  { name: "Tindakan", slug: "tindakan", type: "service", description: "Layanan tindakan medis atau prosedur medis hewan" },
+  { name: "Operasi", slug: "operasi", type: "service", description: "Layanan operasi bedah hewan peliharaan" },
+  { name: "Kontrol", slug: "kontrol", type: "service", description: "Layanan kontrol / pemeriksaan rutin pasca perawatan" },
 ];
 
 export interface InitReport {
@@ -50,16 +54,16 @@ export async function initializeDatabase(): Promise<InitReport> {
     report.settings_created.push(key);
   }
 
-  // Kategori awal hanya jika node kategori kosong
-  const catSample = await d.query(NODE.categories, { limitToFirst: 1 });
+  // Kategori awal: tambahkan default yang belum ada (berdasarkan slug, idempotent)
+  const existingCategories = await categoryRepo.all();
+  const existingSlugs = new Set(existingCategories.map((c) => c.slug));
   const seededSlugs: Record<string, string> = {};
-  if (catSample.length === 0) {
-    for (const c of DEFAULT_CATEGORIES) {
-      const id = d.newKey(NODE.categories);
-      updates[`${NODE.categories}/${id}`] = { id, ...c, created_at: now, updated_at: now };
-      seededSlugs[`system/uniques/slug/${encodeKey(c.slug)}`] = id;
-      report.categories_created += 1;
-    }
+  for (const c of DEFAULT_CATEGORIES) {
+    if (existingSlugs.has(c.slug)) continue;
+    const id = d.newKey(NODE.categories);
+    updates[`${NODE.categories}/${id}`] = { id, ...c, created_at: now, updated_at: now };
+    seededSlugs[`system/uniques/slug/${encodeKey(c.slug)}`] = id;
+    report.categories_created += 1;
   }
 
   // Metadata & counters

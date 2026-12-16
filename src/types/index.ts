@@ -20,7 +20,7 @@ export const PRODUCT_TYPES = [
 ] as const;
 export type ProductType = (typeof PRODUCT_TYPES)[number];
 
-export const PRODUCT_UNITS = ["pcs", "kg", "pouch", "kaleng", "botol", "pack", "karung"] as const;
+export const PRODUCT_UNITS = ["pcs", "kg", "pouch", "kaleng", "botol", "pack", "karung", "ml", "Caps", "Tab", "Vial", "Ampoul"] as const;
 export type ProductUnit = (typeof PRODUCT_UNITS)[number];
 
 export const PET_TYPES = ["Kucing", "Anjing", "Kelinci", "Hamster", "Burung", "Reptil", "Lainnya"] as const;
