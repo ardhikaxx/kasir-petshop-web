@@ -44,7 +44,7 @@ function InventoryContent() {
   const [inProdId, setInProdId] = useState(initialProductId);
   const [inQty, setInQty] = useState(1);
   const [inCost, setInCost] = useState(0);
-  const [inRecordExp, setInRecordExp] = useState(false);
+  const [inRecordExp, setInRecordExp] = useState(true);
   const [inMethod, setInMethod] = useState<PaymentMethod>("cash");
   const [inInvoice, setInInvoice] = useState("");
   const [inNotes, setInNotes] = useState("");
@@ -81,6 +81,21 @@ function InventoryContent() {
 
   const selectedInProd = data?.products.find((p) => p.id === inProdId);
   const selectedAdjProd = data?.products.find((p) => p.id === adjProdId);
+  const effectiveInCost = inCost > 0 ? inCost : (selectedInProd?.cost_price ?? 0);
+  const canRecordInExp = Boolean(selectedInProd) && inQty > 0 && effectiveInCost > 0;
+  const willRecordInExp = inRecordExp && canRecordInExp;
+  const previewInTotal = effectiveInCost * inQty;
+
+  const openStockInModal = () => {
+    if (!inProdId && data?.products[0]) setInProdId(data.products[0].id);
+    setInQty(1);
+    setInCost(0);
+    setInRecordExp(true);
+    setInMethod("cash");
+    setInInvoice("");
+    setInNotes("");
+    setInOpen(true);
+  };
 
   const handleStockIn = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -90,13 +105,13 @@ function InventoryContent() {
         product_id: inProdId,
         quantity: inQty,
         new_cost_price: inCost > 0 ? inCost : undefined,
-        record_expense: inRecordExp,
+        record_expense: willRecordInExp,
         payment_method: inMethod,
         supplier_invoice: inInvoice,
         notes: inNotes,
         operation_key: crypto.randomUUID(),
       });
-      toast.success("Stok masuk berhasil dicatat");
+      toast.success(willRecordInExp ? "Stok masuk & modal kulakan berhasil dicatat" : "Stok masuk berhasil dicatat");
       setInOpen(false);
       load();
     } catch (err) {
@@ -175,13 +190,7 @@ function InventoryContent() {
           >
             <ClipboardCheck className="h-3.5 w-3.5" /> Stock Opname
           </Button>
-          <Button
-            size="sm"
-            onClick={() => {
-              if (!inProdId && data?.products[0]) setInProdId(data.products[0].id);
-              setInOpen(true);
-            }}
-          >
+          <Button size="sm" onClick={openStockInModal}>
             <ArrowDownToLine className="h-3.5 w-3.5" /> Catat Stok Masuk
           </Button>
         </div>
@@ -268,21 +277,40 @@ function InventoryContent() {
               <CurrencyInput type="number" min={0} value={inCost || ""} onChange={(e) => setInCost(Math.max(0, parseInt(e.target.value, 10) || 0))} placeholder="Opsional" className="h-10 w-full rounded-lg border border-[#DDD2C9] px-3 text-sm" />
             </div>
             </div>
-          <label className="inline-flex items-center gap-2 text-xs font-medium cursor-pointer">
-            <input type="checkbox" checked={inRecordExp} onChange={(e) => setInRecordExp(e.target.checked)} className="h-4 w-4 accent-[#8C5647]" />
+          <label className={`inline-flex items-center gap-2 text-xs font-medium ${canRecordInExp ? "cursor-pointer" : "cursor-not-allowed opacity-60"}`}>
+            <input
+              type="checkbox"
+              checked={willRecordInExp}
+              disabled={!canRecordInExp}
+              onChange={(e) => setInRecordExp(e.target.checked)}
+              className="h-4 w-4 accent-[#8C5647]"
+            />
             Catat ke Modal &amp; Pengeluaran (Kulakan)
           </label>
-          {inRecordExp && (
-            <div className="grid grid-cols-2 gap-2.5">
-              <select value={inMethod} onChange={(e) => setInMethod(e.target.value as PaymentMethod)} className="h-9 rounded-lg border border-[#DDD2C9] bg-white px-2.5 text-xs">
-                {PAYMENT_METHODS.map((m) => (
-                  <option key={m} value={m}>
-                    {PAYMENT_LABEL[m]}
-                  </option>
-                ))}
-              </select>
-              <input type="text" value={inInvoice} onChange={(e) => setInInvoice(e.target.value)} placeholder="No. Faktur Supplier" className="h-9 rounded-lg border border-[#DDD2C9] px-2.5 text-xs" />
+          {willRecordInExp && (
+            <div className="space-y-2.5">
+              <div className="rounded-lg border border-emerald-200 bg-emerald-50/70 px-3 py-2 text-xs text-emerald-900 flex items-center justify-between gap-2">
+                <span>
+                  Akan tercatat ({inQty} {selectedInProd?.unit ?? "pcs"} × {formatRupiah(effectiveInCost)})
+                </span>
+                <span className="font-bold">{formatRupiah(previewInTotal)}</span>
+              </div>
+              <div className="grid grid-cols-2 gap-2.5">
+                <select value={inMethod} onChange={(e) => setInMethod(e.target.value as PaymentMethod)} className="h-9 rounded-lg border border-[#DDD2C9] bg-white px-2.5 text-xs">
+                  {PAYMENT_METHODS.map((m) => (
+                    <option key={m} value={m}>
+                      {PAYMENT_LABEL[m]}
+                    </option>
+                  ))}
+                </select>
+                <input type="text" value={inInvoice} onChange={(e) => setInInvoice(e.target.value)} placeholder="No. Faktur Supplier" className="h-9 rounded-lg border border-[#DDD2C9] px-2.5 text-xs" />
+              </div>
             </div>
+          )}
+          {!canRecordInExp && selectedInProd && (
+            <p className="text-[11px] text-[#75625C]">
+              Isi <strong>Modal Baru per pcs</strong> lebih dari 0 agar otomatis tercatat ke Modal &amp; Pengeluaran.
+            </p>
           )}
           <div>
             <label className="block text-xs font-medium mb-1">Catatan</label>
