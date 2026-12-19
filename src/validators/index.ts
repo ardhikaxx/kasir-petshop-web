@@ -12,6 +12,7 @@ const optText = (max: number) => z.string().trim().max(max, `Maksimal ${max} kar
 const idOrNull = z.string().trim().min(1).nullable().optional();
 
 export const paymentMethodSchema = z.enum(PAYMENT_METHODS as [string, ...string[]], { error: "Metode pembayaran tidak valid" });
+export const initialCapitalCategorySchema = z.enum(["kulakan", "modal_awal"], { error: "Kategori modal tidak valid" });
 
 /* ---------------- Kategori ---------------- */
 export const categorySchema = z.object({
@@ -38,9 +39,55 @@ export const productSchema = z.object({
   // opsi stok awal (hanya saat membuat produk)
   record_initial_capital: z.boolean().optional().default(false),
   initial_capital_total: money("Total modal").optional(),
+  initial_capital_category: initialCapitalCategorySchema.optional().default("kulakan"),
   initial_payment_method: paymentMethodSchema.optional().default("cash"),
 });
 export type ProductInput = z.infer<typeof productSchema>;
+
+export const recordInitialCapitalSchema = z.discriminatedUnion("action", [
+  z.object({
+    action: z.literal("record"),
+    expense_date: z.string().refine(isValidDateKey, "Tanggal tidak valid (YYYY-MM-DD)"),
+    amount: z.number({ error: "Nominal harus angka" }).int("Nominal harus bilangan bulat").min(1, "Nominal harus lebih dari 0").max(1_000_000_000_000),
+    category: initialCapitalCategorySchema.optional().default("kulakan"),
+    payment_method: paymentMethodSchema.optional().default("cash"),
+    notes: optText(300),
+  }),
+  z.object({
+    action: z.literal("skip"),
+  }),
+  z.object({
+    action: z.literal("unskip"),
+  }),
+]);
+export type RecordInitialCapitalInput = z.infer<typeof recordInitialCapitalSchema>;
+
+export const bulkInitialCapitalSchema = z
+  .object({
+    items: z
+      .array(
+        z.object({
+          product_id: z.string().min(1),
+          amount: z.number({ error: "Nominal harus angka" }).int("Nominal harus bilangan bulat").min(1, "Nominal harus lebih dari 0").max(1_000_000_000_000).optional(),
+        }),
+      )
+      .max(1000)
+      .default([]),
+    skip_product_ids: z.array(z.string().min(1)).max(1000).optional().default([]),
+    category: initialCapitalCategorySchema.optional().default("kulakan"),
+    payment_method: paymentMethodSchema.optional().default("cash"),
+    date_mode: z.enum(["product_created", "custom"]).optional().default("product_created"),
+    expense_date: z.string().refine(isValidDateKey, "Tanggal tidak valid (YYYY-MM-DD)").optional(),
+    notes: optText(300),
+  })
+  .refine((v) => v.items.length > 0 || v.skip_product_ids.length > 0, {
+    message: "Pilih minimal satu produk untuk dicatat atau diabaikan",
+  })
+  .refine((v) => v.date_mode !== "custom" || Boolean(v.expense_date), {
+    message: "Tanggal wajib diisi jika memilih tanggal tertentu",
+    path: ["expense_date"],
+  });
+export type BulkInitialCapitalInput = z.infer<typeof bulkInitialCapitalSchema>;
 
 /* ---------------- Layanan ---------------- */
 export const serviceSchema = z.object({
