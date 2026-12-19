@@ -3,12 +3,20 @@ import { calculateTotals, resolvePayment, grossProfit } from "@/lib/calc";
 import { buildPeriodSummary } from "@/lib/reports";
 import { resetMemoryDb } from "@/lib/db";
 import { initializeDatabase, resetInitCache } from "@/services/init";
-import { createProduct } from "@/services/products";
+import {
+  bulkRecordInitialCapital,
+  createProduct,
+  getProductInitialCapitalStatus,
+  initialExpenseId,
+  listUnrecordedInitialCapital,
+  recordProductInitialCapital,
+} from "@/services/products";
 import { createService } from "@/services/catalog-admin";
 import { checkout } from "@/services/checkout";
 import { cancelTransaction } from "@/services/void";
 import { buildSnapshot, restoreFromJsonText } from "@/services/backup";
 import { productRepo } from "@/repositories/catalog";
+import { expenseRepo } from "@/repositories/ledger";
 import type { CapitalExpense, Transaction } from "@/types";
 
 describe("Kalkulasi Keuangan & Pajak", () => {
@@ -141,6 +149,7 @@ describe("Checkout, Idempotency, Void & Backup/Restore", () => {
       description: "",
       is_active: true,
       record_initial_capital: false,
+      initial_capital_category: "kulakan",
       initial_payment_method: "cash",
     });
     const svc = await createService({
@@ -194,5 +203,179 @@ describe("Checkout, Idempotency, Void & Backup/Restore", () => {
     // Restore dari snapshot: stok kembali ke 7 (kondisi saat snapshot)
     await restoreFromJsonText(JSON.stringify(snap));
     expect((await productRepo.get(prod.id))?.stock).toBe(7);
+  });
+});
+
+describe("Modal Stok Awal: Catat Susulan, Anti-Dobel & Rekap Massal", () => {
+  beforeEach(async () => {
+    resetMemoryDb();
+    resetInitCache();
+    await initializeDatabase();
+  });
+
+  it("mencatat susulan per produk berdasarkan stok awal tanpa mengubah stok & menolak duplikasi", async () => {
+    const prod = await createProduct({
+      category_id: null,
+      sku: "PRD-100001",
+      barcode: "",
+      name: "Royal Canin 2kg",
+      type: "Makanan",
+      unit: "pack",
+      cost_price: 100000,
+      selling_price: 130000,
+      stock: 10,
+      min_stock: 2,
+      description: "",
+      is_active: true,
+      record_initial_capital: false,
+      initial_capital_category: "kulakan",
+      initial_payment_method: "cash",
+    });
+
+    // Jual 4 unit agar stok tersisa 6
+    await checkout({
+      idempotency_key: "idem-retro-sale-0001",
+      items: [{ kind: "product", id: prod.id, quantity: 4 }],
+      discount_type: "none",
+      discount_value: 0,
+      payment_method: "cash",
+      payment_amount: 600000,
+    });
+    const afterSale = (await productRepo.get(prod.id))!;
+    expect(afterSale.stock).toBe(6);
+
+    // Status modal stok awal tetap menyarankan stok awal (10 × 100.000 = 1.000.000), bukan stok sisa (6)
+    const beforeStatus = await getProductInitialCapitalStatus(afterSale);
+    expect(beforeStatus.recorded).toBe(false);
+    expect(beforeStatus.source).toBe("initial_movement");
+    expect(beforeStatus.suggested_quantity).toBe(10);
+    expect(beforeStatus.suggested_amount).toBe(1_000_000);
+
+    // Catat susulan: stok tetap 6 dan catatan masuk ke capital_expenses
+    const res = await recordProductInitialCapital(prod.id, {
+      action: "record",
+      expense_date: "2026-12-15",
+      amount: 1_000_000,
+      category: "kulakan",
+      payment_method: "transfer",
+      notes: "",
+    });
+    expect(res.status.recorded).toBe(true);
+    expect(res.expense?.id).toBe(initialExpenseId(prod.id));
+    expect((await productRepo.get(prod.id))?.stock).toBe(6);
+
+    const saved = await expenseRepo.get(initialExpenseId(prod.id));
+    expect(saved?.amount).toBe(1_000_000);
+    expect(saved?.category).toBe("kulakan");
+    expect(saved?.payment_method).toBe("transfer");
+
+    // Percobaan catat ulang harus ditolak (anti-dobel)
+    await expect(
+      recordProductInitialCapital(prod.id, {
+        action: "record",
+        expense_date: "2026-12-15",
+        amount: 1_000_000,
+        category: "kulakan",
+        payment_method: "cash",
+        notes: "",
+      }),
+    ).rejects.toThrow(/sudah tercatat/i);
+  });
+
+  it("mendukung skip/unskip, rekap massal idempoten, dan tidak menyentuh produk yang sudah tercatat", async () => {
+    const pAlready = await createProduct({
+      category_id: null,
+      sku: "PRD-200001",
+      barcode: "",
+      name: "Sudah Tercatat",
+      type: "Makanan",
+      unit: "pcs",
+      cost_price: 20000,
+      selling_price: 30000,
+      stock: 5,
+      min_stock: 1,
+      description: "",
+      is_active: true,
+      record_initial_capital: true,
+      initial_capital_total: 100000,
+      initial_capital_category: "modal_awal",
+      initial_payment_method: "transfer",
+    });
+    const pForgot1 = await createProduct({
+      category_id: null,
+      sku: "PRD-200002",
+      barcode: "",
+      name: "Terlupa Satu",
+      type: "Pasir",
+      unit: "karung",
+      cost_price: 40000,
+      selling_price: 55000,
+      stock: 3,
+      min_stock: 1,
+      description: "",
+      is_active: true,
+      record_initial_capital: false,
+      initial_capital_category: "kulakan",
+      initial_payment_method: "cash",
+    });
+    const pForgot2 = await createProduct({
+      category_id: null,
+      sku: "PRD-200003",
+      barcode: "",
+      name: "Terlupa Dua",
+      type: "Mainan",
+      unit: "pcs",
+      cost_price: 15000,
+      selling_price: 25000,
+      stock: 4,
+      min_stock: 1,
+      description: "",
+      is_active: true,
+      record_initial_capital: false,
+      initial_capital_category: "kulakan",
+      initial_payment_method: "cash",
+    });
+
+    // Pastikan kategori modal_awal tersimpan pada pAlready
+    expect((await expenseRepo.get(initialExpenseId(pAlready.id)))?.category).toBe("modal_awal");
+
+    // Rekap awal hanya memuat pForgot1 dan pForgot2
+    const unrec1 = await listUnrecordedInitialCapital();
+    expect(unrec1.count).toBe(2);
+    expect(unrec1.total_amount).toBe(120000 + 60000);
+    expect(unrec1.items.map((i) => i.product_id).sort()).toEqual([pForgot1.id, pForgot2.id].sort());
+
+    // Catat massal: pForgot1 dicatat, pForgot2 diabaikan, pAlready dikirim tapi harus dilewati tanpa menimpa
+    const bulk1 = await bulkRecordInitialCapital({
+      items: [
+        { product_id: pForgot1.id },
+        { product_id: pAlready.id, amount: 999999 },
+      ],
+      skip_product_ids: [pForgot2.id],
+      category: "kulakan",
+      payment_method: "qris",
+      date_mode: "custom",
+      expense_date: "2026-12-16",
+      notes: "",
+    });
+    expect(bulk1.recorded_count).toBe(1);
+    expect(bulk1.skipped_existing_count).toBe(1);
+    expect(bulk1.ignored_count).toBe(1);
+    expect(bulk1.total_amount).toBe(120000);
+
+    // Catatan lama pAlready TIDAK tertimpa
+    expect((await expenseRepo.get(initialExpenseId(pAlready.id)))?.amount).toBe(100000);
+    // Stok semua produk tidak berubah
+    expect((await productRepo.get(pForgot1.id))?.stock).toBe(3);
+    expect((await productRepo.get(pForgot2.id))?.stock).toBe(4);
+
+    // Daftar pengingat sekarang kosong (pForgot1 tercatat, pForgot2 di-skip)
+    expect((await listUnrecordedInitialCapital()).count).toBe(0);
+
+    // Unskip pForgot2 memunculkannya kembali di pengingat
+    await recordProductInitialCapital(pForgot2.id, { action: "unskip" });
+    const unrec2 = await listUnrecordedInitialCapital();
+    expect(unrec2.count).toBe(1);
+    expect(unrec2.items[0].product_id).toBe(pForgot2.id);
   });
 });
