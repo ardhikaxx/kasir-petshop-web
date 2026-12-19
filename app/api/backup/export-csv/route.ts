@@ -24,7 +24,7 @@ export const GET = route({ feature: "backup" }, async ({ req }) => {
     const list = await transactionRepo.recent(5000);
     const csv = toCsv(
       ["No. Transaksi", "Tanggal (WIB)", "Pelanggan", "Hewan", "Metode", "Status", "Subtotal", "Diskon", "Pajak", "HPP", "Grand Total", "Laba Kotor"],
-      list.map((t) => [t.transaction_number, formatDateTimeWIB(t.transaction_date), t.customer_name ?? "", t.pet_name ?? "", PAYMENT_LABEL[t.payment_method], t.status, t.subtotal, t.discount_amount, t.tax_amount, t.total_cost, t.grand_total, t.status === "completed" ? grossProfit(t) : 0]),
+      list.map((t) => [t.transaction_number, formatDateTimeWIB(t.transaction_date), t.customer_name ?? "", t.pet_name ?? "", PAYMENT_LABEL[t.payment_method] ?? t.payment_method, t.status, t.subtotal, t.discount_amount, t.tax_amount, t.total_cost, t.grand_total, t.status === "completed" ? grossProfit(t) : 0]),
     );
     return csvResponse(csv, `transaksi-${ts}.csv`);
   }
@@ -33,7 +33,7 @@ export const GET = route({ feature: "backup" }, async ({ req }) => {
     const list = await movementRepo.recent(5000);
     const csv = toCsv(
       ["Tanggal (WIB)", "SKU", "Produk", "Tipe", "Jumlah", "Stok Sebelum", "Stok Sesudah", "HPP", "Referensi", "Catatan"],
-      list.map((m) => [formatDateTimeWIB(m.created_at), m.product_sku, m.product_name, MOVEMENT_LABEL[m.type], m.quantity, m.before_stock, m.after_stock, m.cost_price, m.reference_number ?? "", m.notes ?? ""]),
+      list.map((m) => [formatDateTimeWIB(m.created_at), m.product_sku, m.product_name, MOVEMENT_LABEL[m.type] ?? m.type, m.quantity, m.before_stock, m.after_stock, m.cost_price, m.reference_number ?? "", m.notes ?? ""]),
     );
     return csvResponse(csv, `mutasi-stok-${ts}.csv`);
   }
@@ -42,7 +42,7 @@ export const GET = route({ feature: "backup" }, async ({ req }) => {
     const list = await expenseRepo.all();
     const csv = toCsv(
       ["Tanggal (WIB)", "Kategori", "Judul", "Nominal", "Metode", "Catatan"],
-      list.map((e) => [formatDateTimeWIB(e.expense_date), EXPENSE_LABEL[e.category], e.title, e.amount, PAYMENT_LABEL[e.payment_method], e.notes ?? ""]),
+      list.map((e) => [formatDateTimeWIB(e.expense_date), EXPENSE_LABEL[e.category] ?? e.category, e.title, e.amount, PAYMENT_LABEL[e.payment_method] ?? e.payment_method, e.notes ?? ""]),
     );
     return csvResponse(csv, `modal-pengeluaran-${ts}.csv`);
   }
