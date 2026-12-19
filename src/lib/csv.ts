@@ -1,3 +1,5 @@
+import { NextResponse } from "next/server";
+
 const BOM = "\uFEFF";
 
 function esc(v: unknown): string {
@@ -13,8 +15,8 @@ export function toCsv(headers: string[], rows: unknown[][]): string {
   return BOM + [headers, ...rows].map((r) => r.map(esc).join(",")).join("\r\n") + "\r\n";
 }
 
-export function csvResponse(csv: string, filename: string): Response {
-  return new Response(csv, {
+export function csvResponse(csv: string, filename: string): NextResponse {
+  return new NextResponse(csv, {
     headers: {
       "Content-Type": "text/csv; charset=utf-8",
       "Content-Disposition": `attachment; filename="${filename}"`,
