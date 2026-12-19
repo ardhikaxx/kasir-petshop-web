@@ -10,6 +10,32 @@ import { timestampForFile } from "@/lib/csv";
 
 const BACKUP_DIR = path.join(process.cwd(), "backups");
 const MAX_RESTORE_BYTES = 100 * 1024 * 1024; // 100MB
+const ARCHIVE_META_NODE = "backup_archive_meta";
+const ARCHIVE_DATA_NODE = "backup_archives";
+const MAX_CLOUD_BACKUPS = 10;
+const MAX_CLOUD_ARCHIVE_BYTES = 8 * 1024 * 1024; // 8MB batas aman tulis arsip RTDB
+
+export type BackupStorageMode = "local" | "cloud";
+
+export interface BackupFileEntry {
+  filename: string;
+  size: number;
+  created_at: string;
+}
+
+interface CloudArchiveRecord extends BackupFileEntry {
+  json: string;
+}
+
+const isReadOnlyFsError = (err: unknown): boolean => {
+  const code = (err as NodeJS.ErrnoException | null)?.code;
+  return code === "EROFS" || code === "EACCES" || code === "EPERM";
+};
+
+const shouldUseCloudArchives = (): boolean =>
+  Boolean(process.env.VERCEL || process.env.AWS_LAMBDA_FUNCTION_NAME || process.env.NETLIFY) || db().kind === "memory";
+
+const archiveKey = (filename: string): string => filename.replaceAll(".", "_");
 
 const PUBLIC_NODES = [
   NODE.categories,
@@ -98,34 +124,122 @@ export async function buildSnapshot(includeSecurity = false): Promise<BackupPayl
   };
 }
 
-export async function createBackupFile(prefix = "backup"): Promise<{ filename: string; size: number; counts: Record<string, number>; created_at: string }> {
-  await mkdir(BACKUP_DIR, { recursive: true });
-  // Backup internal menyimpan snapshot lengkap (termasuk settings tanpa secret env)
+async function saveCloudBackup(
+  filename: string,
+  json: string,
+  size: number,
+  created_at: string,
+  counts: Record<string, number>,
+): Promise<{ filename: string; size: number; counts: Record<string, number>; created_at: string; storage: BackupStorageMode }> {
+  if (size > MAX_CLOUD_ARCHIVE_BYTES) {
+    throw badRequest("Ukuran backup melebihi batas arsip cloud (8MB). Gunakan tombol Ekspor JSON Lengkap untuk mengunduh langsung ke perangkat Anda.");
+  }
+  const d = db();
+  const key = archiveKey(filename);
+  const meta: BackupFileEntry = { filename, size, created_at };
+  const record: CloudArchiveRecord = { ...meta, json };
+  await d.update({
+    [`${ARCHIVE_META_NODE}/${key}`]: meta,
+    [`${ARCHIVE_DATA_NODE}/${key}`]: record,
+  });
+
+  // Pangkas arsip cloud lama di luar batas retensi agar penyimpanan RTDB tetap ringan
+  const allMeta = (await d.get<Record<string, BackupFileEntry>>(ARCHIVE_META_NODE)) ?? {};
+  const sorted = Object.entries(allMeta).sort((a, b) => b[1].created_at.localeCompare(a[1].created_at));
+  if (sorted.length > MAX_CLOUD_BACKUPS) {
+    const pruneUpdates: Record<string, null> = {};
+    for (const [oldKey] of sorted.slice(MAX_CLOUD_BACKUPS)) {
+      pruneUpdates[`${ARCHIVE_META_NODE}/${oldKey}`] = null;
+      pruneUpdates[`${ARCHIVE_DATA_NODE}/${oldKey}`] = null;
+    }
+    await d.update(pruneUpdates);
+  }
+
+  return { filename, size, counts, created_at, storage: "cloud" };
+}
+
+async function listCloudBackupFiles(): Promise<BackupFileEntry[]> {
+  const allMeta = (await db().get<Record<string, BackupFileEntry>>(ARCHIVE_META_NODE)) ?? {};
+  return Object.values(allMeta)
+    .filter((f) => f && typeof f.filename === "string")
+    .sort((a, b) => b.created_at.localeCompare(a.created_at));
+}
+
+async function readCloudBackupFile(filename: string): Promise<Buffer | null> {
+  const rec = await db().get<CloudArchiveRecord>(`${ARCHIVE_DATA_NODE}/${archiveKey(filename)}`);
+  if (!rec?.json) return null;
+  return Buffer.from(rec.json, "utf8");
+}
+
+export async function createBackupFile(
+  prefix = "backup",
+): Promise<{ filename: string; size: number; counts: Record<string, number>; created_at: string; storage: BackupStorageMode }> {
   const snapshot = await buildSnapshot(false);
   const filename = `${prefix}-${timestampForFile()}.json`;
   const json = JSON.stringify(snapshot, null, 2);
-  await writeFile(path.join(BACKUP_DIR, filename), json, "utf8");
-  return { filename, size: Buffer.byteLength(json, "utf8"), counts: snapshot.counts, created_at: snapshot.created_at };
+  const size = Buffer.byteLength(json, "utf8");
+
+  if (shouldUseCloudArchives()) {
+    return saveCloudBackup(filename, json, size, snapshot.created_at, snapshot.counts);
+  }
+
+  try {
+    await mkdir(BACKUP_DIR, { recursive: true });
+    await writeFile(path.join(BACKUP_DIR, filename), json, "utf8");
+    return { filename, size, counts: snapshot.counts, created_at: snapshot.created_at, storage: "local" };
+  } catch (err) {
+    if (isReadOnlyFsError(err)) {
+      return saveCloudBackup(filename, json, size, snapshot.created_at, snapshot.counts);
+    }
+    throw err;
+  }
 }
 
-export async function listBackupFiles(): Promise<{ filename: string; size: number; created_at: string }[]> {
-  await mkdir(BACKUP_DIR, { recursive: true });
-  const files = await readdir(BACKUP_DIR);
-  const out: { filename: string; size: number; created_at: string }[] = [];
-  for (const f of files) {
-    if (!f.endsWith(".json")) continue;
-    const st = await stat(path.join(BACKUP_DIR, f));
-    out.push({ filename: f, size: st.size, created_at: st.mtime.toISOString() });
+export async function listBackupFilesWithStorage(): Promise<{ files: BackupFileEntry[]; storage: BackupStorageMode }> {
+  if (shouldUseCloudArchives()) {
+    return { files: await listCloudBackupFiles(), storage: "cloud" };
   }
-  return out.sort((a, b) => b.created_at.localeCompare(a.created_at));
+
+  try {
+    const files = await readdir(BACKUP_DIR);
+    const out: BackupFileEntry[] = [];
+    for (const f of files) {
+      if (!f.endsWith(".json")) continue;
+      const st = await stat(path.join(BACKUP_DIR, f));
+      out.push({ filename: f, size: st.size, created_at: st.mtime.toISOString() });
+    }
+    return { files: out.sort((a, b) => b.created_at.localeCompare(a.created_at)), storage: "local" };
+  } catch (err) {
+    const code = (err as NodeJS.ErrnoException | null)?.code;
+    if (code === "ENOENT") return { files: [], storage: "local" };
+    if (isReadOnlyFsError(err)) return { files: await listCloudBackupFiles(), storage: "cloud" };
+    throw err;
+  }
+}
+
+export async function listBackupFiles(): Promise<BackupFileEntry[]> {
+  return (await listBackupFilesWithStorage()).files;
 }
 
 export async function readBackupFile(filename: string): Promise<Buffer> {
   if (!/^[a-zA-Z0-9._-]+\.json$/.test(filename)) throw badRequest("Nama file backup tidak valid");
+
+  if (shouldUseCloudArchives()) {
+    const cloudBuf = await readCloudBackupFile(filename);
+    if (cloudBuf) return cloudBuf;
+    throw notFound("File backup");
+  }
+
   try {
     return await readFile(path.join(BACKUP_DIR, filename));
-  } catch {
-    throw notFound("File backup");
+  } catch (err) {
+    const code = (err as NodeJS.ErrnoException | null)?.code;
+    if (code === "ENOENT" || isReadOnlyFsError(err)) {
+      const cloudBuf = await readCloudBackupFile(filename);
+      if (cloudBuf) return cloudBuf;
+      throw notFound("File backup");
+    }
+    throw err;
   }
 }
 
@@ -164,8 +278,14 @@ export async function restoreFromJsonText(jsonText: string): Promise<{ safety_ba
   }
   const payload = validateBackupPayload(parsed);
 
-  // 1. Backup pengaman sebelum menimpa
-  const safety = await createBackupFile("pre-restore");
+  // 1. Backup pengaman sebelum menimpa (fallback aman bila snapshot terlalu besar untuk arsip cloud)
+  let safetyFilename = "";
+  try {
+    const safety = await createBackupFile("pre-restore");
+    safetyFilename = safety.filename;
+  } catch (err) {
+    if (!(err instanceof AppError && err.status === 400)) throw err;
+  }
   const prevSnapshot = await buildSnapshot(true);
 
   const d = db();
@@ -209,7 +329,7 @@ export async function restoreFromJsonText(jsonText: string): Promise<{ safety_ba
   }
 
   return {
-    safety_backup: safety.filename,
+    safety_backup: safetyFilename,
     counts: {
       categories: Object.keys(payload.data.categories ?? {}).length,
       products: Object.keys(payload.data.products ?? {}).length,
