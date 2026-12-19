@@ -92,11 +92,26 @@ export function route(opts: { feature?: FeatureKey; skipInit?: boolean }, fn: Ha
   };
 }
 
+function serializeCookie(name: string, value: string, opts: ReturnType<typeof cookieOptions>): string {
+  const parts = [`${name}=${encodeURIComponent(value)}`, `Path=${opts.path}`, `Max-Age=${opts.maxAge}`];
+  if (opts.httpOnly) parts.push("HttpOnly");
+  if (opts.secure) parts.push("Secure");
+  if (opts.sameSite) {
+    const ss = opts.sameSite[0].toUpperCase() + opts.sameSite.slice(1);
+    parts.push(`SameSite=${ss}`);
+  }
+  return parts.join("; ");
+}
+
 function applySession(res: Response, s: SessionData | null | undefined) {
   if (s === undefined) return;
-  const r = res as NextResponse;
-  if (s === null) r.cookies.set(SESSION_COOKIE, "", { ...cookieOptions(), maxAge: 0 });
-  else r.cookies.set(SESSION_COOKIE, encodeSession(s), cookieOptions());
+  const opts = s === null ? { ...cookieOptions(), maxAge: 0 } : cookieOptions();
+  const value = s === null ? "" : encodeSession(s);
+  if (res instanceof NextResponse) {
+    res.cookies.set(SESSION_COOKIE, value, opts);
+  } else {
+    res.headers.append("Set-Cookie", serializeCookie(SESSION_COOKIE, value, opts));
+  }
 }
 
 export function intParam(v: string | null, def: number, min = 1, max = 100000): number {
