@@ -8,7 +8,7 @@ import { confirmDialog, toast } from "@/lib/toast";
 import { AppShell } from "@/components/layout/AppShell";
 import { PinGate } from "@/components/common/PinGate";
 import { Button } from "@/components/ui/Button";
-import { ErrorState, LoadingSkeleton } from "@/components/ui/States";
+import { Badge, ErrorState, LoadingSkeleton } from "@/components/ui/States";
 
 interface BackupInfo {
   connected: boolean;
@@ -25,22 +25,36 @@ interface BackupFile {
   created_at: string;
 }
 
+function parseFilename(header: string | null, fallback: string): string {
+  if (!header) return fallback;
+  const match = /filename\*?=(?:UTF-8''|")?([^";\r\n]+)"?/i.exec(header);
+  if (!match) return fallback;
+  try {
+    return decodeURIComponent(match[1]);
+  } catch {
+    return match[1];
+  }
+}
+
 function BackupContent() {
   const [info, setInfo] = useState<BackupInfo | null>(null);
   const [files, setFiles] = useState<BackupFile[]>([]);
+  const [storage, setStorage] = useState<"local" | "cloud">("local");
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState("");
   const [creating, setCreating] = useState(false);
   const [restoring, setRestoring] = useState(false);
+  const [downloadingKey, setDownloadingKey] = useState<string | null>(null);
 
   const load = useCallback(async () => {
     try {
       const [i, l] = await Promise.all([
         apiGet<BackupInfo>("/api/backup/info"),
-        apiGet<{ files: BackupFile[] }>("/api/backup/list"),
+        apiGet<{ files: BackupFile[]; storage?: "local" | "cloud" }>("/api/backup/list"),
       ]);
       setInfo(i);
       setFiles(l.files);
+      if (l.storage) setStorage(l.storage);
       setError("");
     } catch (e) {
       setError((e as Error).message || "Gagal memuat pusat backup");
@@ -52,6 +66,37 @@ function BackupContent() {
   useEffect(() => {
     load();
   }, [load]);
+
+  const handleDownload = async (key: string, url: string, fallbackName: string) => {
+    setDownloadingKey(key);
+    try {
+      const res = await fetch(url, { credentials: "same-origin", cache: "no-store" });
+      if (res.status === 423) {
+        window.dispatchEvent(new Event("aurora:pin-changed"));
+        toast.error("Sesi PIN berakhir. Silakan buka kunci kembali untuk mengunduh.");
+        return;
+      }
+      if (!res.ok) {
+        const body = await res.json().catch(() => null);
+        throw new Error(body?.error || `Gagal mengunduh file (HTTP ${res.status})`);
+      }
+      const blob = await res.blob();
+      const filename = parseFilename(res.headers.get("content-disposition"), fallbackName);
+      const href = URL.createObjectURL(blob);
+      const a = document.createElement("a");
+      a.href = href;
+      a.download = filename;
+      document.body.appendChild(a);
+      a.click();
+      a.remove();
+      setTimeout(() => URL.revokeObjectURL(href), 1500);
+      toast.success(`Berhasil mengunduh ${filename}`);
+    } catch (err) {
+      toast.error((err as Error).message || "Gagal mengunduh data");
+    } finally {
+      setDownloadingKey(null);
+    }
+  };
 
   const handleCreate = async () => {
     setCreating(true);
@@ -117,11 +162,46 @@ function BackupContent() {
         <div className="rounded-xl border border-[#E6DDD6] bg-white p-5 space-y-3">
           <h2 className="text-sm font-bold text-[#2D1E1A]">Ekspor Data (JSON &amp; CSV Excel)</h2>
           <div className="flex flex-wrap gap-2">
-            <a href="/api/backup/export-json"><Button size="sm" variant="outline"><Download className="h-3.5 w-3.5" /> Ekspor JSON Lengkap</Button></a>
-            <a href="/api/backup/export-csv?type=products"><Button size="sm" variant="outline"><FileSpreadsheet className="h-3.5 w-3.5" /> CSV Produk</Button></a>
-            <a href="/api/backup/export-csv?type=transactions"><Button size="sm" variant="outline"><FileSpreadsheet className="h-3.5 w-3.5" /> CSV Transaksi</Button></a>
-            <a href="/api/backup/export-csv?type=stock_movements"><Button size="sm" variant="outline"><FileSpreadsheet className="h-3.5 w-3.5" /> CSV Mutasi Stok</Button></a>
-            <a href="/api/backup/export-csv?type=capital_expenses"><Button size="sm" variant="outline"><FileSpreadsheet className="h-3.5 w-3.5" /> CSV Pengeluaran</Button></a>
+            <Button
+              size="sm"
+              variant="outline"
+              loading={downloadingKey === "json"}
+              onClick={() => handleDownload("json", "/api/backup/export-json", "aurora-vetcare-export.json")}
+            >
+              <Download className="h-3.5 w-3.5" /> Ekspor JSON Lengkap
+            </Button>
+            <Button
+              size="sm"
+              variant="outline"
+              loading={downloadingKey === "products"}
+              onClick={() => handleDownload("products", "/api/backup/export-csv?type=products", "produk.csv")}
+            >
+              <FileSpreadsheet className="h-3.5 w-3.5" /> CSV Produk
+            </Button>
+            <Button
+              size="sm"
+              variant="outline"
+              loading={downloadingKey === "transactions"}
+              onClick={() => handleDownload("transactions", "/api/backup/export-csv?type=transactions", "transaksi.csv")}
+            >
+              <FileSpreadsheet className="h-3.5 w-3.5" /> CSV Transaksi
+            </Button>
+            <Button
+              size="sm"
+              variant="outline"
+              loading={downloadingKey === "stock_movements"}
+              onClick={() => handleDownload("stock_movements", "/api/backup/export-csv?type=stock_movements", "mutasi-stok.csv")}
+            >
+              <FileSpreadsheet className="h-3.5 w-3.5" /> CSV Mutasi Stok
+            </Button>
+            <Button
+              size="sm"
+              variant="outline"
+              loading={downloadingKey === "capital_expenses"}
+              onClick={() => handleDownload("capital_expenses", "/api/backup/export-csv?type=capital_expenses", "modal-pengeluaran.csv")}
+            >
+              <FileSpreadsheet className="h-3.5 w-3.5" /> CSV Pengeluaran
+            </Button>
           </div>
         </div>
 
@@ -137,9 +217,14 @@ function BackupContent() {
 
       {/* Arsip Backup */}
       <div className="rounded-xl border border-[#E6DDD6] bg-white overflow-hidden">
-        <div className="border-b border-[#E6DDD6] px-4 py-3 text-sm font-bold">Arsip Backup Server ({files.length})</div>
+        <div className="flex flex-wrap items-center justify-between gap-2 border-b border-[#E6DDD6] px-4 py-3">
+          <span className="text-sm font-bold">Arsip Backup Server ({files.length})</span>
+          <Badge tone={storage === "cloud" ? "blue" : "gray"}>
+            {storage === "cloud" ? "Arsip Cloud Firebase (maks. 10 terbaru)" : "Arsip Disk Lokal"}
+          </Badge>
+        </div>
         {files.length === 0 ? (
-          <div className="p-6 text-center text-xs text-[#75625C]">Belum ada file backup tersimpan di server.</div>
+          <div className="p-6 text-center text-xs text-[#75625C]">Belum ada file backup tersimpan.</div>
         ) : (
           <div className="divide-y divide-[#F3EEE9]">
             {files.map((f) => (
@@ -150,9 +235,14 @@ function BackupContent() {
                     {formatDateTimeWIB(f.created_at)} WIB · {(f.size / 1024).toFixed(1)} KB
                   </div>
                 </div>
-                <a href={`/api/backup/download/${f.filename}`}>
-                  <Button size="sm" variant="outline"><Download className="h-3.5 w-3.5" /> Unduh</Button>
-                </a>
+                <Button
+                  size="sm"
+                  variant="outline"
+                  loading={downloadingKey === f.filename}
+                  onClick={() => handleDownload(f.filename, `/api/backup/download/${encodeURIComponent(f.filename)}`, f.filename)}
+                >
+                  <Download className="h-3.5 w-3.5" /> Unduh
+                </Button>
               </div>
             ))}
           </div>
