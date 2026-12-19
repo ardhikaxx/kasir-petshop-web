@@ -1,24 +1,30 @@
 "use client";
 
 import React, { useState } from "react";
+import Link from "next/link";
 import { useRouter } from "next/navigation";
-import { RefreshCw, Calculator } from "lucide-react";
+import { AlertCircle, Calculator, CheckCircle2, EyeOff, RefreshCw } from "lucide-react";
 import {
+  EXPENSE_LABEL,
+  INITIAL_CAPITAL_CATEGORIES,
   PAYMENT_LABEL,
   PAYMENT_METHODS,
   PRODUCT_TYPES,
   PRODUCT_UNITS,
   type Category,
+  type InitialCapitalCategory,
   type PaymentMethod,
   type Product,
+  type ProductInitialCapitalStatus,
   type ProductType,
   type ProductUnit,
 } from "@/types";
 import { apiGet, apiPost, apiPut } from "@/lib/api/client";
+import { formatDateTimeWIB, todayKey } from "@/utils/date";
 import { formatPercent, formatRupiah, marginPercent } from "@/utils/money";
-import { unitCostFromTotal } from "@/lib/calc";
 import { toast } from "@/lib/toast";
 import { Button } from "@/components/ui/Button";
+import { Badge } from "@/components/ui/States";
 import CurrencyInput from "@/components/CurrencyInput";
 
 interface ProductFormProps {
@@ -27,9 +33,19 @@ interface ProductFormProps {
   initialSku?: string;
   defaultMinStock?: number;
   categories: Category[];
+  initialCapitalStatus?: ProductInitialCapitalStatus;
+  onInitialCapitalUpdated?: (status: ProductInitialCapitalStatus) => void;
 }
 
-export function ProductForm({ mode, initial, initialSku = "", defaultMinStock = 5, categories }: ProductFormProps) {
+export function ProductForm({
+  mode,
+  initial,
+  initialSku = "",
+  defaultMinStock = 5,
+  categories,
+  initialCapitalStatus,
+  onInitialCapitalUpdated,
+}: ProductFormProps) {
   const router = useRouter();
   const [sku, setSku] = useState(initial?.sku ?? initialSku);
   const [barcode, setBarcode] = useState(initial?.barcode ?? "");
@@ -44,12 +60,25 @@ export function ProductForm({ mode, initial, initialSku = "", defaultMinStock = 
   const [description, setDescription] = useState(initial?.description ?? "");
   const [isActive, setIsActive] = useState(initial?.is_active ?? true);
 
-  const [recordCapital, setRecordCapital] = useState(false);
+  const [recordCapital, setRecordCapital] = useState(true);
+  const [capitalCategory, setCapitalCategory] = useState<InitialCapitalCategory>("kulakan");
   const [paymentMethod, setPaymentMethod] = useState<PaymentMethod>("cash");
   const [saving, setSaving] = useState(false);
 
+  // Status & form pencatatan modal stok awal susulan (khusus mode edit)
+  const [capStatus, setCapStatus] = useState<ProductInitialCapitalStatus | undefined>(initialCapitalStatus);
+  const [retroDate, setRetroDate] = useState(initialCapitalStatus?.suggested_date ?? todayKey());
+  const [retroAmount, setRetroAmount] = useState<number>(initialCapitalStatus?.suggested_amount ?? (initial ? initial.cost_price * initial.stock : 0));
+  const [retroCategory, setRetroCategory] = useState<InitialCapitalCategory>("kulakan");
+  const [retroMethod, setRetroMethod] = useState<PaymentMethod>("cash");
+  const [retroNotes, setRetroNotes] = useState("");
+  const [retroSaving, setRetroSaving] = useState(false);
+
   const profit = sellingPrice - costPrice;
   const margin = marginPercent(sellingPrice, costPrice);
+  const totalInitialCapital = costPrice * stock;
+  const canRecordCapital = stock > 0 && costPrice > 0;
+  const willRecordCapital = recordCapital && canRecordCapital;
 
   const priceOptions = costPrice > 0 ? [10, 20, 30].map((m) => ({ m, price: Math.ceil((costPrice * (1 + m / 100)) / 500) * 500 })) : [];
 
@@ -81,15 +110,16 @@ export function ProductForm({ mode, initial, initialSku = "", defaultMinStock = 
         is_active: isActive,
         ...(mode === "create"
           ? {
-              record_initial_capital: recordCapital,
-              initial_capital_total: costPrice * stock,
+              record_initial_capital: willRecordCapital,
+              initial_capital_total: totalInitialCapital,
+              initial_capital_category: capitalCategory,
               initial_payment_method: paymentMethod,
             }
           : {}),
       };
       if (mode === "create") {
         await apiPost("/api/products", payload);
-        toast.success("Produk berhasil ditambahkan");
+        toast.success(willRecordCapital ? "Produk & modal stok awal berhasil disimpan" : "Produk berhasil ditambahkan");
       } else {
         await apiPut(`/api/products/${initial!.id}`, payload);
         toast.success("Produk berhasil diperbarui");
@@ -100,6 +130,47 @@ export function ProductForm({ mode, initial, initialSku = "", defaultMinStock = 
       toast.error((err as Error).message || "Gagal menyimpan produk");
     } finally {
       setSaving(false);
+    }
+  };
+
+  const handleRecordRetroCapital = async () => {
+    if (!initial) return;
+    if (retroAmount <= 0) {
+      toast.error("Nominal modal harus lebih dari 0");
+      return;
+    }
+    setRetroSaving(true);
+    try {
+      const res = await apiPost<{ status: ProductInitialCapitalStatus }>(`/api/products/${initial.id}/initial-capital`, {
+        action: "record",
+        expense_date: retroDate,
+        amount: retroAmount,
+        category: retroCategory,
+        payment_method: retroMethod,
+        notes: retroNotes,
+      });
+      setCapStatus(res.status);
+      onInitialCapitalUpdated?.(res.status);
+      toast.success("Modal stok awal berhasil dicatat ke Modal & Pengeluaran");
+    } catch (err) {
+      toast.error((err as Error).message || "Gagal mencatat modal stok awal");
+    } finally {
+      setRetroSaving(false);
+    }
+  };
+
+  const handleToggleSkipCapital = async (action: "skip" | "unskip") => {
+    if (!initial) return;
+    setRetroSaving(true);
+    try {
+      const res = await apiPost<{ status: ProductInitialCapitalStatus }>(`/api/products/${initial.id}/initial-capital`, { action });
+      setCapStatus(res.status);
+      onInitialCapitalUpdated?.(res.status);
+      toast.success(action === "skip" ? "Pengingat modal stok awal disembunyikan" : "Pengingat modal stok awal diaktifkan kembali");
+    } catch (err) {
+      toast.error((err as Error).message || "Gagal memperbarui status pengingat");
+    } finally {
+      setRetroSaving(false);
     }
   };
 
@@ -305,30 +376,246 @@ export function ProductForm({ mode, initial, initialSku = "", defaultMinStock = 
             <h3 className="text-sm font-bold text-[#2D1E1A] flex items-center gap-1.5">
               <Calculator className="h-4 w-4 text-[#8C5647]" /> Modal Stok Awal
             </h3>
-            <div className="space-y-2">
-              <label className="inline-flex items-center gap-2 text-xs font-medium cursor-pointer">
+            <div className="space-y-2.5">
+              <label className={`inline-flex items-start gap-2 text-xs font-medium ${canRecordCapital ? "cursor-pointer" : "cursor-not-allowed opacity-60"}`}>
                 <input
                   type="checkbox"
-                  checked={recordCapital}
+                  checked={willRecordCapital}
+                  disabled={!canRecordCapital}
                   onChange={(e) => setRecordCapital(e.target.checked)}
-                  className="h-4 w-4 accent-[#8C5647]"
+                  className="mt-0.5 h-4 w-4 accent-[#8C5647]"
                 />
-                Catat modal stok awal ke Pengeluaran (Kulakan)
+                <span>Catat modal stok awal ke Modal &amp; Pengeluaran</span>
               </label>
-              {recordCapital && (
-                <select
-                  value={paymentMethod}
-                  onChange={(e) => setPaymentMethod(e.target.value as PaymentMethod)}
-                  className="h-9 w-full rounded-lg border border-[#DDD2C9] bg-white px-2.5 text-xs"
-                >
-                  {PAYMENT_METHODS.map((m) => (
-                    <option key={m} value={m}>
-                      {PAYMENT_LABEL[m]}
-                    </option>
-                  ))}
-                </select>
+
+              {willRecordCapital && (
+                <div className="space-y-2.5">
+                  <div className="rounded-lg border border-emerald-200 bg-emerald-50/70 px-3 py-2 text-xs text-emerald-900">
+                    <div className="flex items-center justify-between gap-2">
+                      <span>Akan tercatat otomatis</span>
+                      <span className="font-bold">{formatRupiah(totalInitialCapital)}</span>
+                    </div>
+                    <div className="mt-0.5 text-[11px] text-emerald-800/80">
+                      {stock} {unit} × {formatRupiah(costPrice)}
+                    </div>
+                  </div>
+                  <div>
+                    <label className="block text-[11px] font-medium text-[#75625C] mb-1">Kategori Modal</label>
+                    <select
+                      value={capitalCategory}
+                      onChange={(e) => setCapitalCategory(e.target.value as InitialCapitalCategory)}
+                      className="h-9 w-full rounded-lg border border-[#DDD2C9] bg-white px-2.5 text-xs"
+                    >
+                      {INITIAL_CAPITAL_CATEGORIES.map((c) => (
+                        <option key={c} value={c}>
+                          {EXPENSE_LABEL[c]}
+                        </option>
+                      ))}
+                    </select>
+                  </div>
+                  <div>
+                    <label className="block text-[11px] font-medium text-[#75625C] mb-1">Metode Pembayaran</label>
+                    <select
+                      value={paymentMethod}
+                      onChange={(e) => setPaymentMethod(e.target.value as PaymentMethod)}
+                      className="h-9 w-full rounded-lg border border-[#DDD2C9] bg-white px-2.5 text-xs"
+                    >
+                      {PAYMENT_METHODS.map((m) => (
+                        <option key={m} value={m}>
+                          {PAYMENT_LABEL[m]}
+                        </option>
+                      ))}
+                    </select>
+                  </div>
+                </div>
+              )}
+
+              {!canRecordCapital && (
+                <p className="text-[11px] leading-relaxed text-[#75625C]">
+                  Isi <strong>Modal per pcs</strong> dan <strong>Stok Awal</strong> lebih dari 0 agar modal stok awal otomatis tercatat ke Modal &amp; Pengeluaran.
+                </p>
+              )}
+
+              {canRecordCapital && !recordCapital && (
+                <p className="rounded-lg border border-amber-200 bg-amber-50/70 px-3 py-2 text-[11px] leading-relaxed text-amber-900">
+                  Modal stok awal tidak dicatat ke Modal &amp; Pengeluaran sekarang. HPP penjualan tetap terhitung, dan Anda tetap bisa mencatatnya susulan lewat halaman Edit Produk.
+                </p>
               )}
             </div>
+          </div>
+        )}
+
+        {mode === "edit" && capStatus && (
+          <div className="rounded-xl border border-[#E6DDD6] bg-white p-5 space-y-3">
+            <div className="flex items-center justify-between gap-2">
+              <h3 className="text-sm font-bold text-[#2D1E1A] flex items-center gap-1.5">
+                <Calculator className="h-4 w-4 text-[#8C5647]" /> Modal Stok Awal
+              </h3>
+              {capStatus.recorded ? (
+                <Badge tone="green">Tercatat</Badge>
+              ) : capStatus.skipped ? (
+                <Badge tone="gray">Diabaikan</Badge>
+              ) : (
+                <Badge tone="yellow">Belum Tercatat</Badge>
+              )}
+            </div>
+
+            {capStatus.recorded && capStatus.expense ? (
+              <div className="space-y-2.5 text-xs">
+                <div className="rounded-lg border border-emerald-200 bg-emerald-50/60 p-3 space-y-1.5">
+                  <div className="flex items-center gap-1.5 font-semibold text-emerald-800">
+                    <CheckCircle2 className="h-4 w-4 shrink-0" />
+                    Sudah masuk di Modal &amp; Pengeluaran
+                  </div>
+                  <div className="flex justify-between text-[#2D1E1A]">
+                    <span className="text-[#75625C]">Nominal</span>
+                    <span className="font-bold">{formatRupiah(capStatus.expense.amount)}</span>
+                  </div>
+                  <div className="flex justify-between text-[#2D1E1A]">
+                    <span className="text-[#75625C]">Kategori</span>
+                    <span className="font-medium">{EXPENSE_LABEL[capStatus.expense.category]}</span>
+                  </div>
+                  <div className="flex justify-between text-[#2D1E1A]">
+                    <span className="text-[#75625C]">Metode</span>
+                    <span>{PAYMENT_LABEL[capStatus.expense.payment_method]}</span>
+                  </div>
+                  <div className="flex justify-between text-[#2D1E1A]">
+                    <span className="text-[#75625C]">Tanggal</span>
+                    <span>{formatDateTimeWIB(capStatus.expense.expense_date)}</span>
+                  </div>
+                </div>
+                <Link
+                  href="/expenses"
+                  className="inline-flex items-center text-xs font-medium text-[#8C5647] hover:underline"
+                >
+                  Lihat di Modal &amp; Pengeluaran →
+                </Link>
+              </div>
+            ) : capStatus.skipped ? (
+              <div className="space-y-2.5 text-xs">
+                <p className="text-[#75625C] leading-relaxed">
+                  Pengingat modal stok awal untuk produk ini sedang disembunyikan (dianggap sudah dicatat manual).
+                </p>
+                <Button
+                  type="button"
+                  size="sm"
+                  variant="outline"
+                  loading={retroSaving}
+                  onClick={() => handleToggleSkipCapital("unskip")}
+                  className="w-full"
+                >
+                  Tampilkan Form Catat Susulan
+                </Button>
+              </div>
+            ) : (
+              <div className="space-y-3 text-xs">
+                <div className="rounded-lg border border-amber-200 bg-amber-50/70 p-2.5 text-[11px] leading-relaxed text-amber-900 flex gap-2">
+                  <AlertCircle className="h-4 w-4 shrink-0 mt-0.5 text-amber-700" />
+                  <div>
+                    {capStatus.source === "initial_movement" ? (
+                      <>
+                        Berdasarkan stok awal: <strong>{capStatus.suggested_quantity} {unit}</strong> ×{" "}
+                        <strong>{formatRupiah(capStatus.suggested_cost_price)}</strong>. Mencatat di sini{" "}
+                        <strong>tidak mengubah stok</strong>.
+                      </>
+                    ) : capStatus.source === "current_stock" ? (
+                      <>
+                        Berdasarkan stok saat ini: <strong>{capStatus.suggested_quantity} {unit}</strong> ×{" "}
+                        <strong>{formatRupiah(capStatus.suggested_cost_price)}</strong>. Mencatat di sini{" "}
+                        <strong>tidak mengubah stok</strong>.
+                      </>
+                    ) : (
+                      <>Stok awal belum tercatat. Anda dapat mengisi nominal modal secara manual tanpa mengubah stok.</>
+                    )}
+                  </div>
+                </div>
+
+                <div className="grid grid-cols-2 gap-2">
+                  <div>
+                    <label className="block text-[11px] font-medium text-[#75625C] mb-1">Tanggal</label>
+                    <input
+                      type="date"
+                      value={retroDate}
+                      onChange={(e) => setRetroDate(e.target.value)}
+                      className="h-9 w-full rounded-lg border border-[#DDD2C9] px-2.5 text-xs"
+                    />
+                  </div>
+                  <div>
+                    <label className="block text-[11px] font-medium text-[#75625C] mb-1">Nominal Modal (Rp)</label>
+                    <CurrencyInput
+                      type="number"
+                      min={1}
+                      value={retroAmount}
+                      onChange={(e) => setRetroAmount(Math.max(0, parseInt(e.target.value, 10) || 0))}
+                      className="h-9 w-full rounded-lg border border-[#DDD2C9] px-2.5 text-xs"
+                    />
+                  </div>
+                </div>
+
+                <div className="grid grid-cols-2 gap-2">
+                  <div>
+                    <label className="block text-[11px] font-medium text-[#75625C] mb-1">Kategori</label>
+                    <select
+                      value={retroCategory}
+                      onChange={(e) => setRetroCategory(e.target.value as InitialCapitalCategory)}
+                      className="h-9 w-full rounded-lg border border-[#DDD2C9] bg-white px-2 text-xs"
+                    >
+                      {INITIAL_CAPITAL_CATEGORIES.map((c) => (
+                        <option key={c} value={c}>
+                          {EXPENSE_LABEL[c]}
+                        </option>
+                      ))}
+                    </select>
+                  </div>
+                  <div>
+                    <label className="block text-[11px] font-medium text-[#75625C] mb-1">Metode</label>
+                    <select
+                      value={retroMethod}
+                      onChange={(e) => setRetroMethod(e.target.value as PaymentMethod)}
+                      className="h-9 w-full rounded-lg border border-[#DDD2C9] bg-white px-2 text-xs"
+                    >
+                      {PAYMENT_METHODS.map((m) => (
+                        <option key={m} value={m}>
+                          {PAYMENT_LABEL[m]}
+                        </option>
+                      ))}
+                    </select>
+                  </div>
+                </div>
+
+                <div>
+                  <label className="block text-[11px] font-medium text-[#75625C] mb-1">Catatan (Opsional)</label>
+                  <input
+                    type="text"
+                    value={retroNotes}
+                    onChange={(e) => setRetroNotes(e.target.value)}
+                    placeholder="Kosongkan untuk catatan otomatis"
+                    className="h-9 w-full rounded-lg border border-[#DDD2C9] px-2.5 text-xs"
+                  />
+                </div>
+
+                <Button
+                  type="button"
+                  size="sm"
+                  loading={retroSaving}
+                  disabled={retroAmount <= 0}
+                  onClick={handleRecordRetroCapital}
+                  className="w-full"
+                >
+                  Catat ke Modal &amp; Pengeluaran
+                </Button>
+
+                <button
+                  type="button"
+                  disabled={retroSaving}
+                  onClick={() => handleToggleSkipCapital("skip")}
+                  className="flex w-full items-center justify-center gap-1.5 py-1 text-[11px] text-[#75625C] hover:text-[#2D1E1A] cursor-pointer disabled:opacity-50"
+                >
+                  <EyeOff className="h-3.5 w-3.5" />
+                  Sudah dicatat manual? Sembunyikan pengingat
+                </button>
+              </div>
+            )}
           </div>
         )}
       </div>
