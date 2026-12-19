@@ -50,6 +50,8 @@ export type ReferenceType = "initial_stock" | "restock" | "sale" | "correction" 
 
 export type ExpenseCategory = "operasional" | "kulakan" | "modal_awal" | "lainnya";
 export const EXPENSE_CATEGORIES: ExpenseCategory[] = ["operasional", "kulakan", "modal_awal", "lainnya"];
+export type InitialCapitalCategory = "kulakan" | "modal_awal";
+export const INITIAL_CAPITAL_CATEGORIES: InitialCapitalCategory[] = ["kulakan", "modal_awal"];
 export const EXPENSE_LABEL: Record<ExpenseCategory, string> = {
   operasional: "Operasional",
   kulakan: "Kulakan (Belanja Stok)",
@@ -88,6 +90,35 @@ export interface Product extends Timestamps {
   description?: string;
   is_active: boolean;
   deleted_at?: string | null;
+  /** Penanda opsional bila pengguna memilih menyembunyikan pengingat modal stok awal (mis. sudah dicatat manual). */
+  initial_capital_skipped?: boolean;
+}
+
+export type InitialCapitalSource = "initial_movement" | "current_stock" | "none";
+
+export interface ProductInitialCapitalStatus {
+  recorded: boolean;
+  skipped: boolean;
+  expense: CapitalExpense | null;
+  suggested_quantity: number;
+  suggested_cost_price: number;
+  suggested_amount: number;
+  suggested_date: string; // YYYY-MM-DD (WIB)
+  source: InitialCapitalSource;
+}
+
+export interface UnrecordedInitialCapitalItem {
+  product_id: string;
+  sku: string;
+  name: string;
+  unit: ProductUnit;
+  created_at: string;
+  suggested_date: string; // YYYY-MM-DD (WIB)
+  suggested_quantity: number;
+  suggested_cost_price: number;
+  suggested_amount: number;
+  source: InitialCapitalSource;
+  current_stock: number;
 }
 
 export interface Service extends Timestamps {
